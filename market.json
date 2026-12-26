@@ -6,6 +6,12 @@
       "displayName": "App Image Update",
       "version": "2.0.0",
       "appImage": "AppImageUpdate-x86_64.AppImage",
+      "files": [
+        {
+          "url": "https://github.com/AppImageCommunity/AppImageUpdate/releases/download/2.0.0-alpha-1-20251018/AppImageUpdate-x86_64.AppImage",
+          "name": "AppImageUpdate-x86_64.AppImage"
+        }
+      ],
       "os": "linux"
     }
   ]
