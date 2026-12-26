@@ -1,0 +1,12 @@
+{
+  "minVersion": "1.0.0",
+  "catalog": [
+    {
+      "name": "AppImageUpdate",
+      "displayName": "App Image Update",
+      "version": "2.0.0",
+      "appImage": "AppImageUpdate-x86_64.AppImage",
+      "os": "linux"
+    }
+  ]
+}
