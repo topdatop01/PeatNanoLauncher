@@ -6,8 +6,12 @@
 #include <QString>
 #include <QNetworkAccessManager>
 #include <functional>
+#include <qjsonobject.h>
 #include <qobject.h>
 #include <qurl.h>
+#include <QList>
+#include <QPair>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -80,8 +84,10 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
     void initItems();
+    void initMarket();
     const Version LAUNCHER_VERSION = {1,0,0};
     const QUrl getversion_url = QUrl("https://github.com/topdatop01/PeatNanoLauncher/raw/refs/heads/apps/actual_version.txt");
+    const QUrl market_url = QUrl("https://github.com/topdatop01/PeatNanoLauncher/raw/refs/heads/apps/market.json");
 
 private:
     Ui::MainWindow *ui = nullptr;
@@ -93,4 +99,8 @@ private:
     void getBytesFromUrl(const QUrl &url, std::function<void(const QByteArray &bytes)> callback);
     void downloadFile(const QUrl &url, const QString &savePath, std::function<void()> onDone = nullptr);
     QNetworkAccessManager *netManager = nullptr;
+    void downloadFile(const QUrl &url, const QString &savePath, std::function<void(bool ok)> onDone = nullptr);
+    void downloadMultipleFiles(const QList<QPair<QUrl, QString>> &files, std::function<void(bool allOk)> onAllDone);
+    QJsonObject catalog_list;
+    bool saveJsonToFile(const QString &filePath, const QJsonObject &json);
 };

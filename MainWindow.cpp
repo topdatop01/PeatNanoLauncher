@@ -20,6 +20,11 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QUrl>
+#include <QList>
+#include <QPair>
+#include <memory>
+#include <qpushbutton.h>
+#include <qurl.h>
 
 
 MainWindow::MainWindow(QWidget *parent): QMainWindow(parent), ui(new Ui::MainWindow)
@@ -66,6 +71,40 @@ MainWindow::MainWindow(QWidget *parent): QMainWindow(parent), ui(new Ui::MainWin
     });
 
 
+    connect(ui->download_bttn, &QPushButton::clicked, this, [this]()
+    {
+        QDir targetDir(appsDir);
+        auto *current = ui->download_list->currentItem();
+        if (!current) return;
+
+        QJsonObject app_obj = catalog_list[current->data(Qt::UserRole).toString()].toObject();
+        QList<QPair<QUrl, QString>> queue;
+        auto files_list = app_obj["files"].toArray();
+
+        for(const auto &file_val : files_list)
+        {
+            if(!file_val.isObject()) { continue; }
+            auto file_obj = file_val.toObject();
+            if(!(
+                file_obj.contains("url") && file_obj.contains("name")
+            )) { continue; }
+            queue.append({QUrl(file_obj["url"].toString()), targetDir.filePath(file_obj["name"].toString())});
+        }
+
+        downloadMultipleFiles(queue, [this,targetDir,app_obj](const bool ok)
+        {
+            if(ok){
+                bool cfg_ok = saveJsonToFile(targetDir.filePath(app_obj["name"].toString()+".pnlg"), app_obj);
+                if(cfg_ok)
+                {
+                    initItems();
+                }
+                ui->download_bttns->setEnabled(true);
+            }
+        });
+    });
+
+
     getBytesFromUrl(getversion_url, [this](const QByteArray &bytes)
     {
         QString data = QString::fromUtf8(bytes);
@@ -75,6 +114,8 @@ MainWindow::MainWindow(QWidget *parent): QMainWindow(parent), ui(new Ui::MainWin
 
         if(LAUNCHER_VERSION < latest) { QMessageBox::information(this, "Update", "Вышло обновление " + latest.toString() + "!"); }
     });
+
+    initMarket();
 }
 
 
@@ -122,6 +163,50 @@ void MainWindow::initItems()
     }
 
     ui->instance_settings->setEnabled(true);
+}
+
+
+void MainWindow::initMarket()
+{
+    ui->download_bttns->setEnabled(false);
+    ui->download_list->clear();
+
+    QDir targetDir(appsDir);
+
+    getBytesFromUrl(market_url, [this, targetDir](const QByteArray &bytes)
+    {
+        QJsonObject market_repo = parseJsonObject(bytes);
+
+        if(!(
+            market_repo.contains("minVersion") && market_repo.contains("catalog")
+        )) { QMessageBox::warning(this, "Error", "Invaild content in market!"); return; }
+        if(!(
+            market_repo["catalog"].isObject()
+        )) { QMessageBox::warning(this, "Error", "Invaild content in market!"); return; }
+
+        if(LAUNCHER_VERSION < Version::fromString(market_repo["minVersion"].toString())) { QMessageBox::warning(this, "Error", "Чтобы продолжить использовать market обновите лаунчер!"); return; }
+
+        catalog_list = market_repo["catalog"].toObject();
+
+        for(const auto &key_app_inst : catalog_list.keys())
+        {
+            auto app_inst = catalog_list[key_app_inst];
+            if(!app_inst.isObject()) continue;
+            QJsonObject app_obj = app_inst.toObject();
+
+            if(!(
+                app_obj.contains("name") && app_obj.contains("displayName") && app_obj.contains("version") && app_obj.contains("appImage") && app_obj.contains("files") && app_obj.contains("os")
+            )) { continue; }
+            if(!(
+                app_obj["files"].isArray()
+            )) { continue; }
+
+            auto *item = new QListWidgetItem(app_obj["displayName"].toString() + " (" + app_obj["version"].toString() + ")");
+            item->setData(Qt::UserRole, key_app_inst);
+            ui->download_list->addItem(item);
+        }
+        ui->download_bttns->setEnabled(true);
+    });
 }
 
 
@@ -218,13 +303,14 @@ void MainWindow::getBytesFromUrl(const QUrl &url, std::function<void(const QByte
 }
 
 
-void MainWindow::downloadFile(const QUrl &url, const QString &savePath, std::function<void()> onDone)
+void MainWindow::downloadFile(const QUrl &url, const QString &savePath, std::function<void(bool ok)> onDone)
 {
     auto *file = new QFile(savePath, this);
     if (!file->open(QIODevice::WriteOnly))
     {
-        QMessageBox::warning(this, "Error", "Error to mkfile");
+        ui->statusbar->showMessage("Не удалось создать файл: " + savePath, 5000);
         file->deleteLater();
+        if (onDone) onDone(false);
         return;
     }
 
@@ -247,16 +333,69 @@ void MainWindow::downloadFile(const QUrl &url, const QString &savePath, std::fun
         if (reply->error() != QNetworkReply::NoError)
         {
             QFile::remove(savePath);
-            QMessageBox::warning(this, "Error", "Error downloading: " + reply->errorString());
+            ui->statusbar->showMessage("Ошибка загрузки: " + reply->errorString(), 5000);
             reply->deleteLater();
+            if (onDone) onDone(false);
             return;
         }
 
         reply->deleteLater();
-        ui->statusbar->showMessage("Download ended!", 3000);
-
-        if (onDone) onDone();
+        if (onDone) onDone(true);
     });
+}
+
+
+void MainWindow::downloadMultipleFiles(const QList<QPair<QUrl, QString>> &files, std::function<void(bool allOk)> onAllDone)
+{
+    if (files.isEmpty())
+    {
+        if (onAllDone) onAllDone(true);
+        return;
+    }
+
+    auto remaining = std::make_shared<int>(files.size());
+    auto allOk     = std::make_shared<bool>(true);
+
+    ui->statusbar->showMessage(QString("Загрузка файлов (0/%1)...").arg(files.size()));
+
+    for (const auto &item : files)
+    {
+        const QUrl &url     = item.first;
+        const QString &path = item.second;
+
+        downloadFile(url, path, [this, files, remaining, allOk, onAllDone](bool ok)
+        {
+            if (!ok)
+            {
+                *allOk = false;
+            }
+
+            (*remaining)--;
+            int doneCount = files.size() - *remaining;
+            ui->statusbar->showMessage(QString("Загрузка файлов (%1/%2)...").arg(doneCount).arg(files.size()));
+
+            if (*remaining == 0)
+            {
+                if (!(*allOk))
+                {
+                    for (const auto &f : files)
+                    {
+                        if (QFile::exists(f.second))
+                        {
+                            QFile::remove(f.second);
+                        }
+                    }
+
+                    ui->statusbar->showMessage("Download error: скачанные файлы удалены", 5000);
+                    if (onAllDone) onAllDone(false);
+                    return;
+                }
+
+                ui->statusbar->showMessage("Все файлы успешно загружены!", 3000);
+                if (onAllDone) onAllDone(true);
+            }
+        });
+    }
 }
 
 
@@ -287,6 +426,20 @@ void MainWindow::removeApp(const QString &configPatch)
 }
 
 
+bool MainWindow::saveJsonToFile(const QString &filePath, const QJsonObject &json)
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+    {
+        return false;
+    }
+
+    QJsonDocument doc(json);
+    file.write(doc.toJson(QJsonDocument::Indented)); // Indented — красивый формат с отступами
+    return true;
+}
+
+
 QJsonObject MainWindow::parseJsonObject(const QByteArray &data)
 {
     QJsonParseError error;
@@ -294,7 +447,9 @@ QJsonObject MainWindow::parseJsonObject(const QByteArray &data)
 
     if (error.error != QJsonParseError::NoError || !doc.isObject())
     {
-        qDebug() << "Error parsing JSON:" << error.errorString();
+        qDebug() << "Error parsing JSON:" << error.errorString() << "at offset:" << error.offset;
+        qDebug() << "Data size:" << data.size();
+        qDebug() << "Tail around error:" << data.mid(qMax(0, error.offset - 30), 60);
         return QJsonObject();
     }
 
