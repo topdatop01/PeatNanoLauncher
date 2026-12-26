@@ -22,7 +22,7 @@
       "files": [
         {
           "url": "https://github.com/topdatop01/PeatNanoLauncher/releases/download/1.0.0/LegacyLauncher-x86_64.AppImage",
-          "name": "LegacyLauncher-x86_64.AppImages"
+          "name": "LegacyLauncher-x86_64.AppImage"
         }
       ],
       "os": "linux"
