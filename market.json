@@ -1,7 +1,7 @@
 {
   "minVersion": "1.0.0",
-  "catalog": [
-    {
+  "catalog": {
+    "AppImageUpdate": {
       "name": "AppImageUpdate",
       "displayName": "App Image Update",
       "version": "2.0.0",
@@ -14,5 +14,5 @@
       ],
       "os": "linux"
     }
-  ]
+  }
 }
